@@ -11,6 +11,10 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/core/root.zig"),
     });
 
+    const peripheral = b.createModule(.{
+        .root_source_file = b.path("src/peripheral/root.zig"),
+    });
+
     // atmega328p
     const atmega_target = b.resolveTargetQuery(.{
         .cpu_arch = .avr,
@@ -27,6 +31,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     atmega.root_module.addImport("core", core);
+    atmega.root_module.addImport("peripheral", peripheral);
     atmega.root_module.addCSourceFile(.{ .file = b.path("src/atmega328p/vectors.S") });
     atmega.setLinkerScript(b.path("src/atmega328p/linker.ld"));
     atmega.entry = .disabled;
