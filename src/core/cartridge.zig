@@ -6,68 +6,88 @@ pub const LoadError = error{
     WordTooLong,
 };
 
-// wire format in bytes;
+// wire format in bytes, little endian;
 // 0..4 magic "WORD"
-// 4    word_count high byte
-// 5    word_count low byte
-// 6    category name offset high byte (into pool)
-// 7    category name offset low byte (into pool)
+// 4..6 word_count (u16)
+// 6..8 category name offset (u16, into pool)
 // 8    category name length
-// 9..  word_count * { offset high, offset low, length } (into pool)
+// 9..  word_count * { offset (u16), length (u8) } (into pool)
 // ...  pool (word/category bytes)
 // - todo maybe just add +32 bytes onto header for fixed category name?
-const magic = "WORD";
-const header_len = 9;
-const entry_len = 3;
 
-const Entry = struct {
+const Magic = enum(u32) {
+    // the ascii bytes for 'WORD' in native order...
+    word = 0x4452_4F57,
+};
+
+const Header = bitpack struct {
+    magic: Magic,
+    word_count: u16,
+    category_offset: u16,
+    category_len: u8,
+};
+
+const Entry = bitpack struct {
     off: u16,
     len: u8,
 };
 
-fn read_pair(bytes: []const u8, at: usize) u16 {
-    return (@as(u16, bytes[at]) << 8) + @as(u16, bytes[at + 1]);
+fn byte_len(comptime T: type) usize {
+    return @bitSizeOf(T) / 8;
 }
 
-fn read_count(bytes: []const u8) u16 {
-    return read_pair(bytes, 4);
+fn header_from(bytes: []const u8) Header {
+    var raw: [byte_len(Header)]u8 = undefined;
+    @memcpy(&raw, bytes[0..byte_len(Header)]);
+    return @bitCast(raw);
 }
 
-fn read_category(bytes: []const u8) Entry {
-    return .{ .off = read_pair(bytes, 6), .len = bytes[8] };
-}
-
-fn read_entry(bytes: []const u8, index: usize) Entry {
-    const at = header_len + index * entry_len;
-    return .{ .off = read_pair(bytes, at), .len = bytes[at + 2] };
-}
-
-fn pool_start(bytes: []const u8) usize {
-    return header_len + @as(usize, read_count(bytes)) * entry_len;
-}
-
-fn slice(bytes: []const u8, e: Entry) []const u8 {
-    return bytes[pool_start(bytes) + e.off ..][0..e.len];
+fn entry_from(bytes: []const u8, at: usize) Entry {
+    var raw: [byte_len(Entry)]u8 = undefined;
+    @memcpy(&raw, bytes[at..][0..byte_len(Entry)]);
+    return @bitCast(raw);
 }
 
 pub const Cartridge = struct {
-    bytes: []const u8,
+    header: Header,
+    entries: []const u8,
+    pool: []const u8,
 
     pub fn count(self: *const Cartridge) u16 {
-        return read_count(self.bytes);
+        return self.header.word_count;
     }
 
     pub fn name(self: *const Cartridge) []const u8 {
-        return slice(self.bytes, read_category(self.bytes));
+        return self.pool[self.header.category_offset..][0..self.header.category_len];
     }
 
     pub fn word(self: *const Cartridge, index: u16) ?[]const u8 {
-        // todo cartridge loader so we can parse out these checks...
-        if (self.bytes.len < header_len) return null;
-        if (self.bytes.len < pool_start(self.bytes)) return null;
-        if (index >= self.count()) return null;
-        const e = read_entry(self.bytes, index);
-        if (@as(usize, e.off) + e.len > self.bytes.len - pool_start(self.bytes)) return null;
-        return slice(self.bytes, e);
+        if (index >= self.header.word_count) return null;
+        const e = entry_from(self.entries, @as(usize, index) * byte_len(Entry));
+        return self.pool[e.off..][0..e.len];
+    }
+};
+
+pub const Loader = struct {
+    pub fn decode(bytes: []const u8) LoadError!Cartridge {
+        if (bytes.len < byte_len(Header)) return error.NoContent;
+        // reject bad magic before parsing: an invalid enum tag is UB
+        if (!std.mem.eql(u8, bytes[0..byte_len(Magic)], "WORD")) return error.Invalid;
+        const header = header_from(bytes);
+        if (header.word_count == 0) return error.NoContent;
+        // divide instead of multiply: count * entry_len can overflow usize on 8-bit targets
+        if (@as(usize, header.word_count) > (bytes.len - byte_len(Header)) / byte_len(Entry)) return error.Invalid;
+        const entries_end = byte_len(Header) + @as(usize, header.word_count) * byte_len(Entry);
+        const payload = bytes.len - entries_end;
+        if (@as(usize, header.category_offset) + header.category_len > payload) return error.Invalid;
+        for (0..header.word_count) |i| {
+            const e = entry_from(bytes, byte_len(Header) + i * byte_len(Entry));
+            if (@as(usize, e.off) + e.len > payload) return error.Invalid;
+        }
+        return Cartridge{
+            .header = header,
+            .entries = bytes[byte_len(Header)..entries_end],
+            .pool = bytes[entries_end..],
+        };
     }
 };
