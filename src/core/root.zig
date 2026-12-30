@@ -1,3 +1,5 @@
+pub const Game = @import("game.zig").Game;
+pub const Input = @import("input.zig").Input;
 pub const State = @import("game.zig").State;
 
 test {
