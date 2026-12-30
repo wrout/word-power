@@ -1,0 +1,11 @@
+.{
+    .name = .wordpower,
+    .version = "0.0.0",
+    .fingerprint = 0xfe3a7256c21156e2,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
