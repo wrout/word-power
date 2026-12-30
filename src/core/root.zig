@@ -4,4 +4,5 @@ pub const State = @import("game.zig").State;
 
 test {
     @import("std").testing.refAllDecls(@This());
+    _ = @import("bounded.zig");
 }
