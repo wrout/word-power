@@ -71,11 +71,11 @@ pub const Cartridge = struct {
 pub const Loader = struct {
     pub fn decode(bytes: []const u8) LoadError!Cartridge {
         if (bytes.len < byte_len(Header)) return error.NoContent;
-        // reject bad magic before parsing: an invalid enum tag is UB
+        // we assume that, after passing the magic test, the bytes are valid
         if (!std.mem.eql(u8, bytes[0..byte_len(Magic)], "WORD")) return error.Invalid;
         const header = header_from(bytes);
         if (header.word_count == 0) return error.NoContent;
-        // divide instead of multiply: count * entry_len can overflow usize on 8-bit targets
+        // divide for overflow
         if (@as(usize, header.word_count) > (bytes.len - byte_len(Header)) / byte_len(Entry)) return error.Invalid;
         const entries_end = byte_len(Header) + @as(usize, header.word_count) * byte_len(Entry);
         const payload = bytes.len - entries_end;
@@ -89,5 +89,40 @@ pub const Loader = struct {
             .entries = bytes[byte_len(Header)..entries_end],
             .pool = bytes[entries_end..],
         };
+    }
+
+    pub fn encode(allocator: std.mem.Allocator, category: []const u8, words: []const []const u8) ![]u8 {
+        if (words.len > 0xFFFF) return error.WordTooLong;
+        if (category.len > 0xFF) return error.WordTooLong;
+        // should consider just keeping a fixed piece of header reserved for category name...
+        var pool_len = category.len;
+        for (words) |w| {
+            if (w.len > 0xFF) return error.WordTooLong;
+            pool_len += w.len;
+        }
+        if (pool_len > 0xFFFF) return error.WordTooLong;
+        const entries_end = byte_len(Header) + words.len * byte_len(Entry);
+        const buf = try allocator.alloc(u8, entries_end + pool_len);
+        const header = Header{
+            .magic = .word,
+            .word_count = @intCast(words.len),
+            .category_offset = 0,
+            .category_len = @intCast(category.len),
+        };
+        const header_bytes: [byte_len(Header)]u8 = @bitCast(header);
+        @memcpy(buf[0..byte_len(Header)], &header_bytes);
+        const pool = buf[entries_end..];
+        @memcpy(pool[0..category.len], category);
+        var off: u16 = @intCast(category.len);
+        for (words, 0..) |w, i| {
+            // wire format is le so we can just memcpy shit inplace
+            const e = Entry{ .off = off, .len = @intCast(w.len) };
+            const e_bytes: [byte_len(Entry)]u8 = @bitCast(e);
+            const at = byte_len(Header) + i * byte_len(Entry);
+            @memcpy(buf[at..][0..byte_len(Entry)], &e_bytes);
+            @memcpy(pool[off..][0..w.len], w);
+            off += e.len;
+        }
+        return buf;
     }
 };
