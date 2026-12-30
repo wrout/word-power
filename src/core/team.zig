@@ -1,11 +1,5 @@
-pub const Id = enum {
-    one,
-    two,
-};
-
 pub const Team = struct {
-    id: Id,
-    score: u8 = 0,
+    score: usize = 0,
 
     pub fn point(team: *Team) void {
         team.score += 1;
