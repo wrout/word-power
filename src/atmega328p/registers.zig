@@ -1,9 +1,8 @@
 const std = @import("std");
 
 // https://www.scattered-thoughts.net/writing/mmio-in-zig/
-pub fn Register(comptime Read: type, comptime Write: type) type {
-    std.debug.assert(@bitSizeOf(Read) == @bitSizeOf(Write));
-    const Raw = @Int(.unsigned, @bitSizeOf(Read));
+pub fn Register(comptime Repr: type) type {
+    const Raw = @Int(.unsigned, @bitSizeOf(Repr));
     return struct {
         raw_ptr: *volatile Raw,
 
@@ -13,12 +12,27 @@ pub fn Register(comptime Read: type, comptime Write: type) type {
             return .{ .raw_ptr = @as(*volatile Raw, @ptrFromInt(address)) };
         }
 
-        pub fn read(self: Self) Read {
+        pub fn read(self: Self) Repr {
             return @bitCast(self.raw_ptr.*);
         }
 
-        pub fn write(self: Self, value: Write) void {
+        pub fn write(self: Self, value: Repr) void {
             self.raw_ptr.* = @bitCast(value);
+        }
+
+        pub fn modify(self: Self, value: anytype) void {
+            // fail if field isnt part of the internal repr
+            const names = @typeInfo(@TypeOf(value)).@"struct".field_names;
+            comptime for (names) |name| {
+                if (!@hasField(Repr, name)) {
+                    @compileError("unknown field " ++ name);
+                }
+            };
+            var result = self.read();
+            inline for (names) |name| {
+                @field(result, name) = @field(value, name);
+            }
+            self.write(result);
         }
     };
 }
@@ -28,7 +42,7 @@ comptime {
     std.debug.assert(@bitSizeOf(Udr0) == 8);
 }
 
-pub const UDR0 = Register(Udr0, Udr0).init(0xC6);
+pub const UDR0 = Register(Udr0).init(0xC6);
 
 const Ucsr0a = bitpack struct {
     mpcm0: enum(u1) {
@@ -68,7 +82,7 @@ comptime {
     std.debug.assert(@bitSizeOf(Ucsr0a) == 8);
 }
 
-pub const UCSR0A = Register(Ucsr0a, Ucsr0a).init(0xC0);
+pub const UCSR0A = Register(Ucsr0a).init(0xC0);
 
 const Ucsr0b = bitpack struct {
     txb80: enum(u1) {
@@ -108,7 +122,7 @@ comptime {
     std.debug.assert(@bitSizeOf(Ucsr0b) == 8);
 }
 
-pub const UCSR0B = Register(Ucsr0b, Ucsr0b).init(0xC1);
+pub const UCSR0B = Register(Ucsr0b).init(0xC1);
 
 const Ucsr0c = bitpack struct {
     ucpol0: enum(u1) {
@@ -142,14 +156,14 @@ comptime {
     std.debug.assert(@bitSizeOf(Ucsr0c) == 8);
 }
 
-pub const UCSR0C = Register(Ucsr0c, Ucsr0c).init(0xC2);
+pub const UCSR0C = Register(Ucsr0c).init(0xC2);
 
 const Ubrr0l = u8;
 comptime {
     std.debug.assert(@bitSizeOf(Ubrr0l) == 8);
 }
 
-pub const UBRR0L = Register(Ubrr0l, Ubrr0l).init(0xC4);
+pub const UBRR0L = Register(Ubrr0l).init(0xC4);
 
 const Ubbrr0h = bitpack struct {
     ubrr11_8: u4 = 0,
@@ -159,7 +173,7 @@ comptime {
     std.debug.assert(@bitSizeOf(Ubbrr0h) == 8);
 }
 
-pub const UBRR0H = Register(Ubbrr0h, Ubbrr0h).init(0xC5);
+pub const UBRR0H = Register(Ubbrr0h).init(0xC5);
 
 const Tifr1 = bitpack struct {
     tov1: enum(u1) {
@@ -185,14 +199,14 @@ comptime {
     std.debug.assert(@bitSizeOf(Tifr1) == 8);
 }
 
-pub const TIFR1 = Register(Tifr1, Tifr1).init(0x36);
+pub const TIFR1 = Register(Tifr1).init(0x36);
 
 const Tcnt1 = u16;
 comptime {
     std.debug.assert(@bitSizeOf(Tcnt1) == 16);
 }
 
-pub const TCNT1 = Register(Tcnt1, Tcnt1).init(0x84);
+pub const TCNT1 = Register(Tcnt1).init(0x84);
 
 const Tccr1a = bitpack struct {
     wgm10: enum(u1) {
@@ -221,7 +235,7 @@ comptime {
     std.debug.assert(@bitSizeOf(Tccr1a) == 8);
 }
 
-pub const TCCR1A = Register(Tccr1a, Tccr1a).init(0x80);
+pub const TCCR1A = Register(Tccr1a).init(0x80);
 
 const Tccr1b = bitpack struct {
     cs: enum(u3) {
@@ -256,25 +270,91 @@ comptime {
     std.debug.assert(@bitSizeOf(Tccr1b) == 8);
 }
 
-pub const TCCR1B = Register(Tccr1b, Tccr1b).init(0x81);
+pub const TCCR1B = Register(Tccr1b).init(0x81);
 
 const Ocr1a = u16;
 comptime {
     std.debug.assert(@bitSizeOf(Ocr1a) == 16);
 }
 
-pub const OCR1A = Register(Ocr1a, Ocr1a).init(0x88);
+pub const OCR1A = Register(Ocr1a).init(0x88);
 
-pub const Ddrb = u8;
+pub const Ddrb = bitpack struct {
+    pb0: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb1: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb2: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb3: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb4: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb5: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb6: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+    pb7: enum(u1) {
+        input = 0,
+        output = 1,
+    } = .input,
+};
 comptime {
     std.debug.assert(@bitSizeOf(Ddrb) == 8);
 }
 
-pub const DDRB = Register(Ddrb, Ddrb).init(0x24);
+pub const DDRB = Register(Ddrb).init(0x24);
 
-pub const Portb = u8;
+pub const Portb = bitpack struct {
+    pb0: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb1: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb2: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb3: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb4: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb5: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb6: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+    pb7: enum(u1) {
+        low = 0,
+        high = 1,
+    } = .low,
+};
 comptime {
     std.debug.assert(@bitSizeOf(Portb) == 8);
 }
 
-pub const PORTB = Register(Portb, Portb).init(0x25);
+pub const PORTB = Register(Portb).init(0x25);
