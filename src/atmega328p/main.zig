@@ -1,7 +1,19 @@
-const registers = @import("registers.zig");
+const led = @import("led.zig");
+const delay = @import("delay.zig");
+
+fn setup() void {
+    led.init();
+    delay.init();
+}
+
+fn loop() noreturn {
+    while (true) {
+        led.toggle();
+        delay.sleep_us(500000);
+    }
+}
 
 export fn main() noreturn {
-    while (true) {
-        asm volatile ("nop");
-    }
+    setup();
+    loop();
 }
