@@ -3,7 +3,7 @@ const std = @import("std");
 // https://www.scattered-thoughts.net/writing/mmio-in-zig/
 pub fn Register(comptime Read: type, comptime Write: type) type {
     std.debug.assert(@bitSizeOf(Read) == @bitSizeOf(Write));
-    const Raw = std.meta.Int(.unsigned, @bitSizeOf(Read));
+    const Raw = @Int(.unsigned, @bitSizeOf(Read));
     return struct {
         raw_ptr: *volatile Raw,
 
@@ -264,3 +264,17 @@ comptime {
 }
 
 pub const OCR1A = Register(Ocr1a, Ocr1a).init(0x88);
+
+pub const Ddrb = u8;
+comptime {
+    std.debug.assert(@bitSizeOf(Ddrb) == 8);
+}
+
+pub const DDRB = Register(Ddrb, Ddrb).init(0x24);
+
+pub const Portb = u8;
+comptime {
+    std.debug.assert(@bitSizeOf(Portb) == 8);
+}
+
+pub const PORTB = Register(Portb, Portb).init(0x25);
