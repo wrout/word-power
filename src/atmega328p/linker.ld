@@ -15,15 +15,14 @@ SECTIONS {
     KEEP(*(.text*))
   } > FLASH
 
-  .rodata : {
-    *(.rodata*)
-  } > FLASH
-
+  /* we need copy from flash with .data (ld is sram, lpm is flash) */
   .data : {
     __data_start = .;
+    *(.rodata*)
     *(.data*)
     __data_end = .;
   } > SRAM AT > FLASH
+  __data_load_start = LOADADDR(.data);
 
   .bss : {
     __bss_start = .;
