@@ -41,6 +41,29 @@ pub fn build(b: *std.Build) void {
     const atmega_hex_install = b.addInstallFileWithDir(atmega_hex.getOutput(), .{ .custom = "atmega328p" }, "word-power.hex");
     atmega_step.dependOn(&atmega_hex_install.step);
 
+    // flash
+    const atmega_flash = b.addSystemCommand(&.{
+        "avrdude",
+        "-p",
+        "atmega328p",
+        "-c",
+        "arduino",
+        "-P",
+        "/dev/ttyACM0",
+        "-b",
+        "115200",
+        "-U",
+        "flash:w:zig-out/atmega328p/word-power.hex:i",
+    });
+    atmega_flash.step.dependOn(&atmega_hex_install.step);
+    const flash_step = b.step("flash", "flash word-power.hex atmega328p");
+    flash_step.dependOn(&atmega_flash.step);
+
+    // serial
+    const atmega_serial = b.addSystemCommand(&.{ "tio", "-b", "9600", "/dev/ttyACM0" });
+    const serial_step = b.step("serial", "open atmega328p uart at 9600 baud");
+    serial_step.dependOn(&atmega_serial.step);
+
     // tests
     const tests_target = b.graph.host;
     const tests = b.addTest(.{
